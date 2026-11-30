@@ -1618,7 +1618,7 @@
         <div class="notes-inner" style="margin-top: 0.65rem;">
           <div class="field" style="margin-bottom: 0.5rem;">
             <label for="geminiKeyInput">Gemini API Key (saved locally in browser)</label>
-            <input type="text" id="geminiKeyInput" placeholder="AIza..." autocomplete="off" />
+            <input type="password" id="geminiKeyInput" placeholder="AIza... (saved once)" autocomplete="off" />
           </div>
           <div class="field-row" style="margin-bottom: 0.5rem;">
             <input type="text" id="aiTopicInput" placeholder="Chapter / Topic (e.g., Light, SQL)" aria-label="AI Topic" />
@@ -1758,10 +1758,25 @@
     <div id="spBlueprintCard" class="fetch-box" style="margin-bottom: 0.85rem;"></div>
 
     <div class="ai-box">
-      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;">
-        <input type="text" id="spProxyUrlInput" placeholder="Optional: School AI Proxy URL (https://...workers.dev)" style="flex: 1; min-width: 210px;" aria-label="School AI Proxy URL" />
-        <input type="text" id="spGeminiKeyInput" placeholder="Or paste personal Gemini API Key (AIza...)" style="flex: 1; min-width: 210px;" aria-label="Gemini API Key for Sample Paper" autocomplete="off" />
-        <button type="button" id="spGenerateBtn" class="btn-primary" style="width: auto; flex: none; background: #6d28d9;">✨ Generate CBSE Sample Paper</button>
+      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between;">
+        <select id="spGeminiModelSelect" aria-label="Gemini Model (3.5 and above)" style="width: auto; min-width: 210px;">
+          <option value="gemini-3.5-flash-lite" selected>Gemini 3.5 Flash-Lite (Fast / Free)</option>
+          <option value="gemini-3.6-flash">Gemini 3.6 Flash</option>
+          <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+          <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Fast / Free)</option>
+          <option value="gemini-4-argon">Gemini 4 Argon (Frontier Reasoning)</option>
+          <option value="gemini-4-neon">Gemini 4 Neon (Paid Tier)</option>
+          <option value="gemini-4-carbon">Gemini 4 Carbon (Strongest Reasoning)</option>
+        </select>
+        <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
+          <span id="aiAuthBadge" class="save-status" style="font-size: 0.8rem;"></span>
+          <button type="button" id="spEditKeyBtn" class="btn-reset" style="font-size: 0.78rem; padding: 0.35rem 0.6rem;">Set / Change Key</button>
+          <button type="button" id="spGenerateBtn" class="btn-primary" style="width: auto; flex: none; background: #6d28d9;">✨ Generate CBSE Sample Paper</button>
+        </div>
+      </div>
+      <div id="spKeySetupRow" style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem;">
+        <input type="text" id="spProxyUrlInput" placeholder="Optional: School AI Proxy URL (https://...workers.dev)" style="flex: 1; min-width: 190px;" aria-label="School AI Proxy URL" />
+        <input type="password" id="spGeminiKeyInput" placeholder="Paste Gemini API Key once (auto-saved)" style="flex: 1; min-width: 190px;" aria-label="Gemini API Key for Sample Paper" autocomplete="off" />
       </div>
       <p id="spStatus" class="fetch-status" style="color: #5b21b6;"></p>
     </div>
@@ -4415,11 +4430,18 @@
     });
 
     // Gemini API Key / School AI Proxy & AI Question Generator
+    // Optional: paste your School Proxy URL or API Key here once if bundling a private app/APK
     const DEFAULT_AI_PROXY_URL = "";
+    const DEFAULT_GEMINI_API_KEY = "";
     const GEMINI_KEY_STORAGE = "cbse_gemini_api_key_v1";
     const AI_PROXY_STORAGE = "cbse_ai_proxy_url_v1";
+    const GEMINI_MODEL_STORAGE = "cbse_gemini_model_v1";
     const geminiKeyInput = document.getElementById("geminiKeyInput");
     const spProxyUrlInput = document.getElementById("spProxyUrlInput");
+    const spGeminiModelSelect = document.getElementById("spGeminiModelSelect");
+    const aiAuthBadge = document.getElementById("aiAuthBadge");
+    const spEditKeyBtn = document.getElementById("spEditKeyBtn");
+    const spKeySetupRow = document.getElementById("spKeySetupRow");
     const aiTopicInput = document.getElementById("aiTopicInput");
     const aiQTypeSelect = document.getElementById("aiQTypeSelect");
     const aiQSectionSelect = document.getElementById("aiQSectionSelect");
@@ -4427,13 +4449,51 @@
     const aiGenerateQBtn = document.getElementById("aiGenerateQBtn");
     const aiQStatus = document.getElementById("aiQStatus");
 
+    function syncAiAuthUI(forceOpen) {
+      const hasProxy = Boolean((spProxyUrlInput.value || DEFAULT_AI_PROXY_URL).trim());
+      const hasKey = Boolean((geminiKeyInput.value || DEFAULT_GEMINI_API_KEY).trim());
+      const isReady = hasProxy || hasKey;
+      if (isReady) {
+        aiAuthBadge.textContent = hasProxy ? "✓ School Proxy Connected" : "✓ API Key Saved";
+        aiAuthBadge.style.color = "#15803d";
+        spEditKeyBtn.textContent = "Change Key";
+      } else {
+        aiAuthBadge.textContent = "Key needed once";
+        aiAuthBadge.style.color = "#b45309";
+        spEditKeyBtn.textContent = "Hide";
+      }
+      if (typeof forceOpen === "boolean") {
+        spKeySetupRow.classList.toggle("hidden", !forceOpen);
+      } else {
+        spKeySetupRow.classList.toggle("hidden", isReady);
+      }
+    }
+
+    // Auto-integrate if ?key= or ?proxy= is passed in URL once, then clean URL bar
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const paramKey = urlParams.get("key");
+      const paramProxy = urlParams.get("proxy");
+      if (paramKey) localStorage.setItem(GEMINI_KEY_STORAGE, paramKey.trim());
+      if (paramProxy) localStorage.setItem(AI_PROXY_STORAGE, paramProxy.trim());
+      if (paramKey || paramProxy) {
+        urlParams.delete("key");
+        urlParams.delete("proxy");
+        const cleanQs = urlParams.toString();
+        window.history.replaceState({}, "", window.location.pathname + (cleanQs ? "?" + cleanQs : ""));
+      }
+    } catch (e) {}
+
     try {
       const savedKey = localStorage.getItem(GEMINI_KEY_STORAGE);
-      if (savedKey) geminiKeyInput.value = savedKey;
-    } catch (e) {}
+      geminiKeyInput.value = savedKey || DEFAULT_GEMINI_API_KEY;
+    } catch (e) {
+      geminiKeyInput.value = DEFAULT_GEMINI_API_KEY;
+    }
 
     geminiKeyInput.addEventListener("input", () => {
       try { localStorage.setItem(GEMINI_KEY_STORAGE, geminiKeyInput.value.trim()); } catch (e) {}
+      syncAiAuthUI(true);
     });
 
     try {
@@ -4445,23 +4505,41 @@
 
     spProxyUrlInput.addEventListener("input", () => {
       try { localStorage.setItem(AI_PROXY_STORAGE, spProxyUrlInput.value.trim()); } catch (e) {}
+      syncAiAuthUI(true);
+    });
+
+    spEditKeyBtn.addEventListener("click", () => {
+      const currentlyHidden = spKeySetupRow.classList.contains("hidden");
+      syncAiAuthUI(currentlyHidden);
+    });
+
+    try {
+      const savedModel = localStorage.getItem(GEMINI_MODEL_STORAGE);
+      if (savedModel && Array.from(spGeminiModelSelect.options).some((o) => o.value === savedModel)) {
+        spGeminiModelSelect.value = savedModel;
+      }
+    } catch (e) {}
+
+    spGeminiModelSelect.addEventListener("change", () => {
+      try { localStorage.setItem(GEMINI_MODEL_STORAGE, spGeminiModelSelect.value); } catch (e) {}
     });
 
     async function callGeminiJson(promptText) {
       const proxyUrl = (spProxyUrlInput.value || DEFAULT_AI_PROXY_URL).trim();
-      const apiKey = geminiKeyInput.value.trim();
+      const apiKey = (geminiKeyInput.value || DEFAULT_GEMINI_API_KEY).trim();
+      const model = spGeminiModelSelect.value || "gemini-3.5-flash-lite";
       let resp;
       if (proxyUrl && proxyUrl.startsWith("https://")) {
         resp = await fetch(proxyUrl, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt: promptText })
+          body: JSON.stringify({ prompt: promptText, model })
         });
       } else {
         if (!apiKey) {
           throw new Error("Please paste a School AI Proxy URL or your personal Gemini API key first.");
         }
-        const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey);
+        const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(apiKey);
         resp = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -4675,9 +4753,11 @@
 
     // Keep both Gemini key inputs in sync
     spGeminiKeyInput.value = geminiKeyInput.value;
+    syncAiAuthUI();
     spGeminiKeyInput.addEventListener("input", () => {
       geminiKeyInput.value = spGeminiKeyInput.value;
       try { localStorage.setItem(GEMINI_KEY_STORAGE, spGeminiKeyInput.value.trim()); } catch (e) {}
+      syncAiAuthUI(true);
     });
     geminiKeyInput.addEventListener("input", () => {
       spGeminiKeyInput.value = geminiKeyInput.value;
@@ -4934,6 +5014,7 @@ Return a JSON object with:
         };
         spShowAnswerKey = false;
         renderGeneratedSamplePaper();
+        syncAiAuthUI(false);
         spStatus.textContent = "Generated " + normalizedQs.length + " questions (" + normalizedQs.reduce((a, b) => a + b.marks, 0) + " Marks) following " + cls + " " + subj + " guidelines!";
       } catch (err) {
         spStatus.textContent = err && err.message ? err.message : "Could not generate sample paper.";
